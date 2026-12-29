@@ -1,112 +1,149 @@
-<p align="center">
-  <img src="fastlane/metadata/android/en-US/images/featuresGraphic.png" width="700" alt="FOSS Browser banner on a cream background. Left: Text reading FOSS Browser - free and open source software, underlined by a thin line and your privacy | your data. Right: Circular olive-green logo featuring a keyhole silhouette."/>
-</p>
+# FreeProxy
 
-<p align="center">
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/CHANGELOG.md"><strong>Changelog</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/issues"><strong>Issues</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/LICENSE.md"><strong>License</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/PRIVACY.md"><strong>Privacy</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/README.md"><strong>README</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/releases"><strong>Releases</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/SCREENSHOTS.md"><strong>Screenshots</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki"><strong>Wiki</strong></a>
-  <br>
-</p>
+English | [简体中文](README.zh-CN.md)
 
-<br>
+An Android client that turns an HTTP / SOCKS5 proxy into a system-wide VPN.
 
-> **A lightweight, privacy-focused Android browser built on the Android WebView.**  
-> **FOSS Browser** combines per-site privacy controls, a clean Reader & Overview mode, background media playback, and easy one-handed navigation — without the bloat of heavy browser engines.
+Traffic from every app — or only the ones you pick — is captured by `VpnService` as raw IP
+packets, reassembled into TCP / UDP sessions in userspace, and forwarded through the upstream
+proxy. Apps with no proxy support of their own end up going through it anyway.
 
+## Features
 
-### Why Free & Open Source?
+- **Profile management**: multiple SOCKS5 / HTTP CONNECT profiles with username/password auth;
+  duplicate, edit and delete, plus a connectivity test that performs a real handshake before saving
+- **Per-app routing**: three modes — all apps / allow list (only the selected ones are proxied) /
+  bypass list (the selected ones go direct)
+- **Dark mode**: follow system, force light, force dark, plus Android 12+ dynamic colour
+- **Notification status**: an ongoing notification with live upload/download counters and a
+  one-tap disconnect
+- **Activity log**: live throughput bar plus a colour-coded event stream recording DNS lookups
+  and the outcome of every connection, labelled with the app that opened it
+- **DNS resolution mode**: each profile can send DNS through the proxy (privacy) or resolve
+  locally (speed)
+- **Tablets and large screens**: at 600dp of window width the bottom bar becomes a navigation
+  rail, content is centred within a readable width, and the editor becomes a centred card
+- English and Simplified Chinese, start on boot, stop when the network drops, bypass private
+  networks, IPv6 leak blocking
 
-Software that respects your privacy should not be a black box. Licensed under **GPL-3.0**, FOSS Browser guarantees your **Four Essential Freedoms**:
+## Building
 
-- 🚀 **Run:** Use the browser freely for any purpose.
-- 🔍 **Study & Change:** Inspect and modify the full source code anytime.
-- 📦 **Redistribute:** Share exact copies with friends or the community.
-- 🛠️ **Improve & Share:** Distribute your own modified versions (and keep them open for everyone).
+Requires JDK 17+ and Android SDK Platform 36.
 
----
+```bash
+./gradlew assembleDebug      # debug build
+./gradlew assembleRelease    # release build (R8 enabled)
+./gradlew testDebugUnitTest  # unit tests
+```
 
-### Key Features
+Artifacts land in `app/build/outputs/apk/`.
 
-#### 🛡️ Privacy & Per-Site Control
-Set up a global **Standard Profile** and save custom rules for individual websites — toggle JavaScript, cookies, AdBlock, fingerprint protection, and permissions (like camera or location) per site.
+`sdk.dir` in `local.properties` points at the local SDK — change it on another machine.
 
-* **Built-in AdBlock:** Updates automatically in the background using trusted blocklists (e.g., Steven Black, HaGeZi) or your own custom lists.
-* **Cookie & Banner Blocking:** Block third-party cookies, automatically reject cookie consent banners, and hide annoying *"Install our app"* pop-ups.
-* **Anti-Tracking:** Remove tracking tags from links (`?utm_...`, `?fbclid=...`), send Global Privacy Control signals (`Sec-GPC: 1`), hide the app identifier (`X-Requested-With`), and enable fingerprint protection.
-* **Clean Exit:** Automatically clear your history, cookies, cache, and site data when closing the app, and optionally disable Android Autofill.
-* **Zero Telemetry:** No analytics, no tracking, and no data collection. Read the full [Privacy Policy](/Gaukler_Faun/FOSS_Browser/src/branch/master/PRIVACY.md).
+## Implementation notes
 
-#### 📖 Distraction-Free Reader Mode
-Turn cluttered news sites, blogs, and encyclopedias into a calm, fast reading view that works even when JavaScript is disabled.
+### Why a pure-Kotlin userspace network stack
 
-* **Clean Article & Wiki View:** Extracts the main article (using Mozilla Readability alongside dedicated support for Wikipedia, structured article data, and image galleries) — removing ads, comment sections, promo boxes, and duplicate images while keeping quotes, captions, and useful info like source, word count, date, and author.
-* **Auto-Generated Table of Contents:** Automatically adds a collapsible, translated Table of Contents to longer articles and wiki pages across 29+ languages so you can jump straight to any chapter.
-* **Homepage Overview Mode:** Automatically turns news homepages and overview pages into a clean card feed with article previews, thumbnails, and an article counter.
-* **Safe & Accessible (WCAG 2.1 AA):** Removes hidden scripts and unsafe links before showing the page, blocks external trackers via strict security rules (CSP), and marks paywalled articles (lock icon) or removed media players (play icon) so you can open the original page with one tap.
+The usual approach is to bundle a native library such as `tun2socks`, which drags in the NDK
+toolchain. This project instead implements a trimmed-down userspace TCP/IP stack in Kotlin: no
+NDK, no native artifacts, one build for every ABI.
 
-#### 🎧 Background Media Playback
-Keep audio streams and web media playing smoothly in the background, even when switching apps or turning off your screen.
+The key simplification: **packets written to the TUN device are handed to the local kernel and
+never cross a lossy link**, so congestion control is unnecessary. As long as the peer's advertised
+receive window is respected nothing is dropped, and retransmission exists only as a backstop.
+That keeps `TcpSession` far simpler than a complete TCP implementation while staying reliable
+in this local setting.
 
-* **Background Player Service:** Can be enabled in the settings and hands off media streams to a dedicated Android background player so playback continues without interruption.
-* **Lightweight & Automatic Cleanup:** Automatically stops playback, frees up battery and memory, and closes the notification when the stream ends, runs into an error, or when you swipe away the player notification.
-* **Supported Media:** Works best with direct HTML5 audio/video files, podcasts, and web radio streams. Complex streaming players (such as YouTube) and external `<iframe>` embeds are not supported by the background player.
+### Data flow
 
-#### 📱 One-Handed UI & Power Tools
-Designed with **Material You**, FOSS Browser adapts to your Day/Night theme and Android 12+ wallpaper colors — placing all controls within easy thumb reach at the bottom of your screen.
+```
+app → system routing → TUN device
+                         ↓  reader thread
+                   Ipv4Header / TcpHeader / UdpHeader parsing
+                         ↓
+             TcpSession (userspace state machine) / UdpSession
+                         ↓  protect()-ed socket
+                   ProxyClient (SOCKS5 handshake / HTTP CONNECT)
+                         ↓
+                     upstream proxy → destination
+```
 
-* **Smart Toolbar & Gestures:** Hides automatically while scrolling and supports nearly 20 customizable actions via **4-way swipe gestures** and **long-press shortcuts**.
-* **Bookmark Filters:** Organize large bookmark collections with color-coded labels (e.g., *News*, *Work*, *Shopping*) and open them by long-pressing the bookmark icon.
-* **Tab & Session Control:** Open external links silently in background tabs, restore open tabs after a reboot, keep the screen awake while reading, or turn on the playful **Cat Mode** 😺.
-* **Local Backups:** Export and restore your bookmarks, history, saved site rules, and settings offline whenever you switch phones.
+Return traffic is re-encapsulated into IP packets by `PacketBuilder` and sent back to the TUN
+device through a write queue.
 
-#### ♿ Accessibility & Languages
-FOSS Browser is built to be inclusive, comfortable to read, and accessible to everyone:
+### A few things worth knowing
 
-* **Screen Reader Support (WCAG 2.1 AA) & Visual Comfort:** Uses clear page structure, translated screen-reader labels, large touch targets, visible keyboard focus outlines, and helpful button tooltips across the Reader Mode. Automatically matches your system's Material light or dark theme, respects your system's reduced-motion setting, and includes a built-in Night Mode for websites.
-* **29 Supported Languages:** Available in 29 languages (including right-to-left support for Arabic, Persian, and Hebrew). Missing your language or spotted a translation mistake? Please [open an issue](/Gaukler_Faun/FOSS_Browser/issues) so we can add or fix it!
+- **The proxy hostname must be resolved up front**: once the tunnel is up, DNS queries are routed
+  into it — and the tunnel itself depends on that lookup. `FreeProxyVpnService` therefore resolves
+  the proxy host **before** `establish()` and reuses the address for the whole session.
+- **Bypassing LAN traffic is routing, not dropping**: `RouteCalculator` recursively subtracts
+  RFC 1918 and friends from `0.0.0.0/0` and declares only the complement to the TUN device, so
+  private addresses keep using the physical interface.
+- **Automatic DNS downgrade**: when the proxy cannot carry UDP (an HTTP proxy, or UDP ASSOCIATE
+  turned off), DNS falls back to DNS-over-TCP (RFC 7766) through the proxy, so name resolution
+  keeps working.
+- **An empty allow list degrades on purpose**: never calling Android's `addAllowedApplication` is
+  equivalent to "allow everything", which is easy to misread, so an empty allow list falls back
+  to global mode.
+- **Where the hostnames in the log come from**: inside the tunnel only IP addresses are visible.
+  `HostRegistry` parses the DNS responses passing through and builds a reverse IP → hostname
+  table, which is why connection entries can show `github.com:443` instead of a bare IP.
+- **App attribution in the log**: `ConnectivityManager.getConnectionOwnerUid` maps the 4-tuple back
+  to an owning UID and then to a package name. That API arrived in Android 10; on older systems
+  the column stays empty.
+- **Large screens are centred, not margin-computed**: `ResponsiveContainer` constrains content to
+  640dp by centring it. Computing left/right margins from the screen width was tried first, but
+  the navigation rail eats part of the width and the result drifts to one side. The breakpoint
+  measures `LocalWindowInfo.containerSize` rather than the screen, so split-screen and foldables
+  are handled correctly.
 
-<p align="center">
-  🇬🇧 English · 🇸🇦 العربية · 🖖 tlhIngan Hol · 🇨🇿 Čeština · 🇩🇪 Deutsch · 🇬🇷 Ελληνικά · 🌍 Esperanto · 🇪🇸 Español · 🇪🇪 Eesti · 🇮🇷 فارسی · 🇫🇷 Français · 🇮🇱 עברית · 🇭🇺 Magyar · 🇮🇩 Bahasa Indonesia · 🇮🇹 Italiano · 🇯🇵 日本語 · 🇳🇱 Nederlands · 🇵🇱 Polski · 🇵🇹 Português · 🇷🇴 Română · 🇷🇺 Русский · 🇭🇷 Srpskohrvatski · 🇷🇸 Српски · 🇸🇪 Svenska · 🇹🇷 Türkçe · 🇺🇦 Українська · 🇻🇳 Tiếng Việt · 🇨🇳 简体中文 · 🇹🇼 繁體中文
-</p>
+### Dependency trade-offs
 
----
+Neither Hilt nor Room is used: this app has one process, two repositories, one long-running
+service, and a few dozen profiles at most. A DataStore-backed JSON blob plus a hand-written
+container is enough — dropping the annotation processors makes builds faster and version
+conflicts rarer.
 
-<p align="center">
-  <strong>UI</strong> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Context-menu"><strong>Context menu</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Filter-Dialog"><strong>Filter-Dialog</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Main-screen"><strong>Main screen</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Overview"><strong>Overview</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Reading-mode"><strong>Reader mode</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Search-Dialog.-"><strong>Search-Dialog</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Settings-Dialog.-"><strong>Settings-Dialog</strong></a>
-  <br><br>
-  <strong>Settings</strong> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Backup"><strong>Backup</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Bookmark-filter"><strong>Bookmark filter</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Browser-settings"><strong>Browser</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Delete"><strong>Delete</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Gestures"><strong>Gestures</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Menu"><strong>Menu</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Saved-websites"><strong>Saved websites</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki/Edit-standard-profile"><strong>Standard profile</strong></a>
-  <br><br>
-  <strong>Links</strong> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/CHANGELOG.md"><strong>Changelog</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/issues"><strong>Issues</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/LICENSE.md"><strong>License</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/PRIVACY.md"><strong>Privacy</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/README.md"><strong>README</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/releases"><strong>Releases</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/src/branch/master/SCREENSHOTS.md"><strong>Screenshots</strong></a> &nbsp;•&nbsp;
-  <a href="/Gaukler_Faun/FOSS_Browser/wiki"><strong>Wiki</strong></a>
-  <br><br>
-  📦 <a href="https://f-droid.org" target="_blank" rel="noopener noreferrer"><strong>Get it on F-Droid</strong></a> &nbsp;•&nbsp;
-  ☕ <a href="https://paypal.me" target="_blank" rel="noopener noreferrer"><strong>Support via PayPal</strong></a>
-</p>
+### Version constraints
+
+The toolchain is pinned at **AGP 8.13.2 + compileSdk 36**. Newer `androidx.core:core` (1.19+) and
+`androidx.lifecycle` (2.11+) require AGP 9.1 / compileSdk 37, so Android SDK Platform 37 has to be
+installed before upgrading.
+
+## Known limitations
+
+| Limitation | Detail |
+|---|---|
+| No IPv6 forwarding | IPv4 only. "Block IPv6" pulls IPv6 into the tunnel and drops it so it cannot leak around the proxy |
+| No ICMP | Proxy protocols cannot carry it, so `ping` inside the tunnel failing is expected |
+| UDP depends on the proxy | Needs SOCKS5 with UDP ASSOCIATE; otherwise only DNS works (over TCP) |
+| No window scaling | TCP Window Scaling is not negotiated, so per-connection throughput is capped by the 64KB window |
+| No fragment reassembly | Fragmented IP packets are dropped; the TUN MTU is set by this app, so normal traffic never fragments |
+| Credentials stored in plaintext | Proxy passwords live unencrypted in the app's private directory, excluded from cloud backup |
+| App attribution needs Android 10+ | It relies on `getConnectionOwnerUid`; older systems leave the column empty |
+
+## Publishing to F-Droid
+
+Store assets live in `fastlane/metadata/android/{en-US,zh-CN}/`; F-Droid picks up the
+descriptions, icon and screenshots from this repository automatically. Every release needs a new
+`changelogs/<versionCode>.txt`. After changing the icon, run `art/render-icon.sh` to re-export the
+512×512 `images/icon.png`.
+
+To submit: tag the release as `vX.Y.Z`, then copy `fdroid/tech.xvanturing.freeproxy.yml` into
+`metadata/` in [fdroiddata](https://gitlab.com/fdroid/fdroiddata) and open a merge request. Once
+merged, F-Droid's build server compiles from source and signs with their own key — meaning the
+F-Droid build and any self-signed APK are not upgrade-compatible.
+
+## Tests
+
+`app/src/test/` holds 19 unit tests covering route-complement calculation (including boundary
+addresses and overlap checks), IP/TCP/UDP packet build-parse round trips, checksum self-consistency,
+sequence-number wraparound comparison, and DNS message parsing (compression pointers, malformed
+messages, and infinite-loop defence against self-referencing pointers).
+
+The full path needs a real device: install, add a proxy profile, tap connect and grant the VPN
+permission.
+
+## License
+
+[Apache License 2.0](LICENSE).

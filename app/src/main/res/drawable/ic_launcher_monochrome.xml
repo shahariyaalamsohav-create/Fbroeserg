@@ -1,27 +1,11 @@
-<?xml version="1.0" encoding="utf-8"?>
-<vector android:width="108dp"
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
-    android:viewportHeight="108"
-    xmlns:android="http://schemas.android.com/apk/res/android">
-
-    <group
-        android:translateX="54"
-        android:translateY="54">
-
-        <path
-            android:fillColor="#000000"
-            android:pathData="
-                M -11.4,25.5742
-                A 28,28 0 1,1 11.4,25.5742
-                Q 9.8,26.2 9.1,24.5
-                L 4.4,11.0
-                Q 3.8,9.3 5.2,8.5
-                A 10,10 0 1,0 -5.2,8.5
-                Q -3.8,9.3 -4.4,11.0
-                L -9.1,24.5
-                Q -9.8,26.2 -11.4,25.5742
-                Z" />
-    </group>
-
+    android:viewportHeight="108">
+    <!-- 主题图标：与前景层同一套坐标，箭头靠 evenOdd 挖空。 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,28 L74,36 L74,55 C74,67.5 65,77.5 54,82 C43,77.5 34,67.5 34,55 L34,36 Z M42,50 L42,58 L56,58 L56,63 L66,54 L56,45 L56,50 Z"
+        android:fillType="evenOdd" />
 </vector>

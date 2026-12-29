@@ -1,1 +1,1 @@
-Privacy browser with AdBlock, per-site rules, Reader Mode & one-handed UI.
+Route your traffic through a SOCKS5 or HTTP proxy, per app.
